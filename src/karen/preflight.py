@@ -6,11 +6,15 @@ from . import config, connectors
 
 
 async def _try(name: str, method: str, path: str, whole: bool = False, **kw) -> tuple[int | None, str]:
-    try:
-        r = await connectors.client().request(method, f"{connectors.base(name)}/{path}", timeout=60, **kw)
-        return r.status_code, r.text if whole else r.text[:200]
-    except Exception as e:
-        return None, str(e) or type(e).__name__
+    for wait in (1, 3, None):  # the gateway can answer 502 on the first call after a pause
+        try:
+            r = await connectors.client().request(method, f"{connectors.base(name)}/{path}", timeout=60, **kw)
+        except Exception as e:
+            return None, str(e) or type(e).__name__
+        if wait is None or r.status_code not in (502, 503, 504):
+            break
+        await asyncio.sleep(wait)
+    return r.status_code, r.text if whole else r.text[:200]
 
 
 async def check() -> dict:
@@ -30,11 +34,11 @@ async def check() -> dict:
         report["pinecone"] = {"ok": False, "detail": f"embed answered {status}: {text}"}
     else:
         query = {"vector": [0.1] * 1024, "topK": 1, "namespace": cfg["pinecone"]["namespace"]}
-        for style, path in (("named", f"indexes/{cfg['pinecone']['index']}/query"), ("raw", "query")):
-            status, text = await _try("pinecone", "POST", path, json=query)
-            if status == 200:
-                routes["pinecone_style"] = style
-                break
+        status, text = await _try("pinecone", "POST", f"indexes/{cfg['pinecone']['index']}/query", json=query)
+        if status == 200:
+            routes["pinecone_style"] = "named"
+        elif (await _try("pinecone", "POST", "query", json=query))[0] == 200:  # a custom connector for one index
+            status, routes["pinecone_style"] = 200, "raw"
         report["pinecone"] = {"ok": status == 200, "detail": "" if status == 200 else
                               f"query answered {status}: {text}. Is there a 1024-dimension index called "
                               f"{cfg['pinecone']['index']}?"}
