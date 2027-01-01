@@ -125,9 +125,8 @@ async def box_upload_snapshot(name: str, content: bytes) -> dict:
 
 def _pinecone_path(operation: str) -> str:
     cfg = config.load()
-    if cfg["routes"]["pinecone_style"] == "named":
-        return f"indexes/{cfg['pinecone']['index']}/{operation}"
-    return operation if operation == "query" else f"vectors/{operation}"
+    path = operation if operation == "query" else f"vectors/{operation}"
+    return f"indexes/{cfg['pinecone']['index']}/{path}" if cfg["routes"]["pinecone_style"] == "named" else path
 
 
 async def embed(texts: list[str], kind: str) -> list[list[float]]:

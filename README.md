@@ -88,7 +88,7 @@ In the Fly dashboard, open **Sprites → Connectors** and add these:
 If your model provider isn't in the list, choose **Custom API**. Enter the provider's base address (the part before
 `/chat/completions`) and your key, sent as a bearer token.
 
-**Then give each one an access policy that includes the `karen` Sprite.** Without a policy, a connector refuses every
+**Then give each one an access policy that includes the `karen` Sprite:** type `karen` under *Name prefix*. Without a policy, a connector refuses every
 Sprite. Leave its path limits open for now; step 9 tightens them.
 
 ### 4. Copy the code to the Sprite
@@ -209,7 +209,7 @@ Once everything works, limit each connector to the paths Karen uses. Write them 
 | Connector | Paths |
 | --- | --- |
 | Box | `2.0/folders` and below, `2.0/files/<id>/content`, `upload/files/content` |
-| Pinecone | `embed`, `indexes/karen/query`, `indexes/karen/upsert` |
+| Pinecone | `embed`, `indexes/karen/query`, `indexes/karen/vectors/upsert` |
 | Deepgram | `v1/listen` |
 | Your model provider | the one ending in `chat/completions` |
 
