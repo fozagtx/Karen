@@ -57,6 +57,9 @@ async def request(name: str, method: str, path: str, *, ok=(200, 201, 202), retr
         detail = response.text[:300].strip()
         if response.status_code == 403:
             message = f"{LABELS[name]} refused this (403). Check the connector's access policy. {detail}"
+        elif response.status_code == 402:
+            message = (f"{LABELS[name]} is out of credit or has reached its spend limit (402). "
+                       f"Add credit or raise the limit with the provider. {detail}")
         else:
             message = f"{LABELS[name]} answered {response.status_code}. {detail}"
         raise ConnectorError(name, message, response.status_code)
@@ -206,6 +209,16 @@ async def complete(model: str, messages: list[dict], limit: int, prefix: str | N
         reply = await request("llm", "POST", path, json={"model": model, "messages": messages, field: limit, **extra})
     _limit_field[model] = field
     return reply.json()
+
+
+async def llm_problem() -> str | None:
+    """Ask the provider directly what is wrong, because ZeroClaw reports only that the call failed."""
+    try:
+        await complete(config.load()["llm"]["model"], [{"role": "system", "content": "Reply briefly."},
+                                                       {"role": "user", "content": "Say ok"}], 256)
+    except ConnectorError as e:
+        return str(e)
+    return None
 
 
 async def llm_json(system: str, user: str, *, judge: bool = False, check=None) -> dict:

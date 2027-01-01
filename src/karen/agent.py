@@ -152,7 +152,7 @@ async def _once(job: Run, context: list[dict]) -> dict:
             return job.submission
         if process.returncode:
             log.error("zeroclaw exited %s: %s", process.returncode, err.decode(errors="replace")[-2000:])
-            raise AgentError("The language model could not finish this answer. Check its connector and model name.")
+            raise AgentError(await connectors.llm_problem() or "The language model could not finish this answer. Please try again.")
         spoken = out.decode(errors="replace").strip()
         if not spoken:
             raise AgentError("The language model returned an empty answer. Please try again.")
