@@ -100,10 +100,8 @@ uv venv && uv pip install -e . --group dev
 scripts/build_css.sh     # after changing classes in the page; app.css is committed
 ```
 
-To run everything away from a Sprite, `tests/fake_gateway.py` stands in for the gateway with sample Box files. It needs
-an OpenAI-compatible endpoint for the model. Start it with
-`cd tests && FAKE_BOX_DIR=box UPSTREAM_LLM=<url> uvicorn fake_gateway:app --port 8091` and point the connectors in
-`karen.toml` at `http://127.0.0.1:8091/v1/gateway/<box|pinecone|deepgram|llm>/test`.
+These tests cover the rulebook, linter, router and edit rules, which need no outside service. Everything else is tested
+on a Sprite against the real services: `scripts/setup_sprite.sh` calls each connector and prints `ok` or `FAIL`.
 
 ## Limits
 
