@@ -83,8 +83,9 @@ async def _models(prefixes: list[str]) -> str:
         if status is None:
             break
         try:
-            names = sorted(m["id"] for m in json.loads(text)["data"])
-        except (ValueError, KeyError, TypeError):
+            listed = json.loads(text)
+            names = sorted(m.get("id") or m["modelId"] for m in listed.get("data") or listed["items"])
+        except (ValueError, KeyError, TypeError, AttributeError):
             continue
         if status == 200 and names:
             more = f" and {len(names) - 40} more" if len(names) > 40 else ""
