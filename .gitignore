@@ -1,0 +1,11 @@
+# Runtime state: lives on the Sprite's disk, never in git
+/data/
+/rulebook/
+/evals/
+/karen.toml
+/.venv/
+/bin/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/

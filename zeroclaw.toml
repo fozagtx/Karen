@@ -1,0 +1,39 @@
+# ZeroClaw config, rendered fresh for every turn by src/karen/agent.py.
+# Each run gets its own config directory, so no session or memory carries over:
+# that is what makes the replay test blind. {{...}} values are filled at run time.
+# There is deliberately no api_key: the Sprites gateway attaches the credential.
+schema_version = 4
+
+[providers.models.custom.connector]
+uri = "{{LLM_URI}}"
+model = "{{LLM_MODEL}}"
+native_tools = true
+timeout_secs = 180
+
+# karen's own tool server. The last URL segment is a one-time token that ties every
+# tool call to one turn (its trace, its permissions, and its copy of the rulebook).
+[[mcp.servers]]
+name = "karen"
+transport = "http"
+url = "{{MCP_URL}}"
+tool_timeout_secs = 180
+
+[mcp_bundles.karen]
+servers = ["karen"]
+
+# Supervised: only the tools listed here exist for the agent. No shell, no files, no web.
+# Nothing here can approve a rulebook change; only the person can, in the web app.
+[risk_profiles.secretary]
+level = "supervised"
+allowed_tools = {{TOOLS}}
+auto_approve = {{TOOLS}}
+
+[runtime_profiles.secretary]
+max_tool_iterations = 12
+max_tool_result_chars = 60000
+
+[agents.karen]
+model_provider = "custom.connector"
+risk_profile = "secretary"
+runtime_profile = "secretary"
+mcp_bundles = ["karen"]

@@ -1,0 +1,40 @@
+# Copy to karen.toml (scripts/setup_sprite.sh does this for you).
+# There are no secrets in this file. Each connector URL only works from a Sprite
+# that the connector's access policy allows; Fly attaches the real credential.
+#
+# Inside the Sprite, `sprite-env connectors find box` prints the gateway URL:
+#   Sprites 2:  http://sprite.internal/v1/gateway/<provider>/<connection_id>
+#   Sprites 1:  https://api.sprites.dev/v1/gateway/<provider>/<connection_id>
+
+[connectors]
+box = ""
+pinecone = ""
+deepgram = ""
+llm = ""
+
+[box]
+folder_id = "0"              # the folder karen reads; the number in the Box folder's URL
+
+[pinecone]
+index = "karen"              # dense index, dimension 1024, cosine
+namespace = "karen"
+embed_model = "multilingual-e5-large"   # hosted by Pinecone
+embed_with = "pinecone"      # or "llm" to use the LLM connector's /embeddings
+llm_embed_model = "text-embedding-3-small"
+
+[deepgram]
+model = "nova-3"
+
+[llm]
+model = "anthropic/claude-haiku-5.5"   # any tool-calling model your LLM connector serves
+judge_model = ""             # diagnoses corrections and grades replays; empty = same as model
+
+[secretary]
+checkin_hours = 12           # how often to re-check Box while awake
+timezone = "UTC"
+
+# Only if `python -m karen.preflight` cannot work these out by itself:
+# [routes]
+# llm_prefix = "v1"
+# box_upload_prefix = "upload"
+# pinecone_style = "named"   # "named" = indexes/<name>/query ; "raw" = query

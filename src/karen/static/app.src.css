@@ -1,0 +1,78 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@source "./app.js";
+
+@font-face {
+  font-family: "Figtree";
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("/static/figtree.woff2") format("woff2");
+}
+
+@theme inline {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-moss: var(--moss);
+  --color-on-moss: var(--on-moss);
+  --color-moss-soft: var(--moss-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+}
+
+:root {
+  color-scheme: light dark;
+  --page: #fbfcfb; --panel: #eff3f1; --card: #ffffff; --ink: #17211e; --muted: #566560;
+  --line: #dbe2de; --line-strong: #b9c5bf; --moss: #1f6650; --on-moss: #ffffff; --moss-soft: #e0eee8;
+  --warn: #7a4f00; --warn-soft: #fcf0d4; --bad: #9c2f27; --bad-soft: #fae8e5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121917; --panel: #18211e; --card: #1c2623; --ink: #e6ece9; --muted: #9dada7;
+    --line: #2b3733; --line-strong: #475751; --moss: #7cc4a9; --on-moss: #0e1a16; --moss-soft: #1e3a30;
+    --warn: #f0c670; --warn-soft: #3a2e14; --bad: #f2a299; --bad-soft: #42211d;
+  }
+}
+
+@layer base {
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .5; }
+  :focus-visible { outline: 2px solid var(--moss); outline-offset: 2px; }
+  textarea:focus-visible { outline: none; }
+}
+
+@layer components {
+  .primary { @apply inline-flex items-center justify-center rounded-xl bg-moss px-5 py-2.5 font-medium text-on-moss enabled:hover:opacity-90; }
+  .secondary { @apply inline-flex items-center justify-center rounded-xl border border-line-strong bg-card px-4 py-2.5 font-medium enabled:hover:bg-panel; }
+  .quiet { @apply rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted enabled:hover:bg-moss-soft enabled:hover:text-ink; }
+  .row { @apply flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm enabled:hover:bg-moss-soft; }
+  .mic { @apply grid size-11 shrink-0 place-items-center rounded-xl text-muted enabled:hover:bg-moss-soft enabled:hover:text-ink; }
+  .mic[data-on] { @apply bg-bad-soft text-bad; }
+  .field { @apply w-full resize-none rounded-xl border border-line-strong bg-card px-3 py-2.5 focus:border-moss; }
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium; }
+  .good { @apply bg-moss-soft text-moss; }
+  .warn { @apply bg-warn-soft text-warn; }
+  .bad { @apply bg-bad-soft text-bad; }
+  .sheet { @apply m-auto w-[min(46rem,calc(100vw-2rem))] rounded-2xl border border-line bg-card p-0 text-ink backdrop:bg-black/45; }
+  .prose p + p, .prose ul, .prose ol { margin-top: .7em; }
+  .prose ul { list-style: disc; padding-left: 1.3em; }
+  .prose ol { list-style: decimal; padding-left: 1.5em; }
+  .prose li + li { margin-top: .35em; }
+  .diff { @apply grid min-w-[40rem] grid-cols-2 font-mono text-[.8rem] leading-relaxed; }
+  .diff > div { @apply flex gap-3 border-line px-3 py-0.5 break-words whitespace-pre-wrap; }
+  .diff > .left { @apply border-r; }
+  .diff .num { @apply w-5 shrink-0 text-right text-muted select-none; }
+  .diff .gone { @apply bg-bad-soft; }
+  .diff .added { @apply bg-moss-soft; }
+}
+
+@keyframes settle { from { opacity: .35 } to { opacity: 1 } }
+.waiting { animation: settle .9s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .waiting { animation: none } }
