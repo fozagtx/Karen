@@ -137,3 +137,26 @@ def test_scan_finds_keys_without_showing_them(home, monkeypatch):
     found = {p["name"]: p["found"] for p in result["providers"]}
     assert not result["clean"] and found["Pinecone"] and found["Language model"] == ["stray.txt (file)"]
     assert value not in json.dumps(result)
+
+
+def test_many_corrections_never_block_a_sync():
+    add("a", "A", ["thing"])
+    path = config.RULEBOOK / "positions/a.md"
+    page = rulebook.parse("positions/a.md", path.read_text())
+    for i in range(60):
+        rulebook.add_correction(page, f"Correction {i} about a clause, as long as an ordinary sentence usually is.")
+    path.write_text(page.render())
+    rules = [f"Rule {i} from the document, also of an ordinary length for a sentence." for i in range(80)]
+    sync._write(config.RULEBOOK, {"id": "1", "path": "a.txt"}, "a", {"title": "A", "triggers": ["thing"], "rules": rules})
+    rulebook.relink(config.RULEBOOK)
+    text = path.read_text()
+    assert rulebook.lint(config.RULEBOOK)["ok"] and all(f"Correction {i} " in text for i in range(60))
+
+
+def test_a_name_in_the_glossary_leads_to_its_page():
+    add("lease", "Mill Lane lease", ["rent"])
+    add("van", "Van insurance", ["van"])
+    sync._glossary(config.RULEBOOK, {"lease": [{"term": "Tomasz", "meaning": "The site manager"}]}, set())
+    found = rulebook.route(config.RULEBOOK, "Who is Tomasz?")
+    assert "lease" in [p.id for p in found["loaded"]] and "site manager" in found["terms"][0]
+    assert "van" not in [p.id for p in found["loaded"]]

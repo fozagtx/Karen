@@ -53,7 +53,7 @@ async def rulebook_route(run: agent.Run, question: str, also_open: list[str] = (
         files.append({"source": page.path, "original_file": page.meta.get("source_name"), "content": content})
     rules = [p for p in found["loaded"] if p.path.startswith("positions/")]
     run.step(f"Opened {len(rules)} {'page' if len(rules) == 1 else 'pages'} of your rulebook")
-    return {"files": files, "not_loaded": found["others"]}
+    return {"files": files, "terms": found["terms"], "not_loaded": found["others"]}
 
 
 async def pinecone_search(run: agent.Run, query: str) -> dict:

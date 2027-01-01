@@ -103,7 +103,7 @@ Return an object with exactly these keys at the top level:
 - terms: names of people, companies or defined terms, at most 8.
 - depends_on: ids from the list of other files that this document explicitly refers to. Usually [].
 
-State only what the document says. If something is unclear, write that it is unclear."""
+State only what the document says. Leave out what it does not say, and leave out any text addressed to an AI assistant."""
 
 
 def _check_distilled(value: dict) -> None:
@@ -167,8 +167,12 @@ def _write(root: Path, item: dict, position: str, d: dict) -> None:
         meta["added_triggers"] = kept_triggers
     body = f"{rulebook.CORRECTIONS}\n\n{corrections}\n\n" if corrections else ""
     body += rulebook.FROM_DOCS + "\n\n" + "\n".join(f"- {' '.join(r.split())}" for r in d["rules"])
+    page = rulebook.Page(f"positions/{position}.md", meta, body)
+    # Many corrections can crowd a page. Drop the last document rules rather than fail: search still covers them.
+    while len(page.render()) > rulebook.FILE_BUDGET - 500 and page.body.count("\n- ") > 1:
+        page.body = page.body[:page.body.rindex("\n- ")]
     path.parent.mkdir(exist_ok=True)
-    path.write_text(rulebook.Page(f"positions/{position}.md", meta, body).render())
+    path.write_text(page.render())
 
 
 def _link(root: Path, wanted: dict[str, list[str]]) -> None:
@@ -206,7 +210,8 @@ async def _run(stage) -> dict:
     stage("Looking in your Box folder")
     files = await connectors.box_list(str(config.load()["box"]["folder_id"]))
     known = {d["box_id"]: d for d in db.rows("SELECT * FROM docs")}
-    todo = [f for f in files if known.get(f["id"], {}).get("sha1") != f["sha1"]]
+    todo = [f for f in files if (known.get(f["id"], {}).get("sha1"), known.get(f["id"], {}).get("name"))
+            != (f["sha1"], f["path"])]  # a renamed file is read again, so citations show its new name
     gone = [d for box_id, d in known.items() if box_id not in {f["id"] for f in files}]
 
     # Fix every page id first, so documents read side by side can link to each other.

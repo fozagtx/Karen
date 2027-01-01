@@ -1,6 +1,7 @@
 """The rulebook: Markdown files with YAML headers, a deterministic router, and the linter."""
 import datetime as dt
 import hashlib
+import math
 import re
 import shutil
 from dataclasses import dataclass
@@ -12,9 +13,12 @@ from . import config
 
 CORRECTIONS = "## Corrections"
 FROM_DOCS = "## From documents"
-FILE_BUDGET = 8_000        # characters in one file
+FILE_BUDGET = 12_000       # characters in one file
 ROUTE_BUDGET = 30_000      # characters loaded for one question
 MAX_POSITIONS = 6
+MAX_LISTED = 60            # unopened pages named to the agent, best matches first
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)   # the C versions are about ten times faster
+DUMPER = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
 REQUIRED = {"id": str, "title": str, "triggers": list, "depends_on": list, "referenced_by": list}
 STOP = set("a an and are as at be by do does did for from has have how i in is it its me my of on or our "
            "should that the their them there they this to was we what when where which who will with you your".split())
@@ -31,7 +35,7 @@ class Page:
         return self.meta.get("id", "")
 
     def render(self) -> str:
-        head = yaml.safe_dump(self.meta, sort_keys=False, allow_unicode=True, width=1000)
+        head = yaml.dump(self.meta, Dumper=DUMPER, sort_keys=False, allow_unicode=True, width=1000)
         return f"---\n{head}---\n\n{self.body.strip()}\n"
 
 
@@ -40,7 +44,7 @@ def parse(path: str, text: str) -> Page:
     if not match:
         raise ValueError("the YAML header is missing")
     try:
-        meta = yaml.safe_load(match.group(1))
+        meta = yaml.load(match.group(1), Loader=LOADER)
     except yaml.YAMLError as e:
         raise ValueError(f"the YAML header is not valid: {str(e).splitlines()[0]}") from e
     if not isinstance(meta, dict):
@@ -111,16 +115,28 @@ def route(root: Path, question: str, also_open: list[str] = ()) -> dict:
     by_id = {p.id: p for p in all_pages}
     asked = words(question)
 
-    def score(page: Page) -> int:
-        hits = 0
-        for trigger in page.meta.get("triggers") or []:
-            wanted = words(str(trigger)) - STOP
-            if wanted and wanted <= asked:
-                hits += 2 * len(wanted)
-        return hits + len((words(page.meta.get("title", "")) - STOP) & asked)
+    # A word found on many pages ("agreement") says less than one found on a single page ("mileage").
+    titles = {p.id: words(p.meta.get("title", "")) - STOP for p in all_pages}
+    triggers = {p.id: [w for t in p.meta.get("triggers") or [] if (w := words(str(t)) - STOP)] for p in all_pages}
+    spread: dict[str, int] = {}
+    for p in all_pages:
+        for word in titles[p.id].union(*triggers[p.id]):
+            spread[word] = spread.get(word, 0) + 1
+
+    def weight(found: set[str]) -> float:
+        return sum(math.log(1 + len(all_pages) / spread.get(word, 1)) for word in found)
+
+    terms = glossary_matches(root, asked)
+    named = {page_id for _, page_id in terms}
+
+    def score(page: Page) -> float:
+        hits = sum(2 * weight(t) for t in triggers[page.id] if t <= asked)
+        return hits + weight(titles[page.id] & asked) + (3 if page.id in named else 0)
 
     ranked = sorted(((score(p), p) for p in all_pages), key=lambda pair: (-pair[0], pair[1].path))
-    positions = [p for s, p in ranked if s and p.path.startswith("positions/")][:MAX_POSITIONS]
+    about = [(s, p) for s, p in ranked if p.path.startswith("positions/")]
+    enough = about[0][0] / 5 if about else 0  # leave out pages that match only in passing
+    positions = [p for s, p in about if s and s >= enough][:MAX_POSITIONS]
     recipes = [p for s, p in ranked if s and p.path.startswith("recipes/") and p.id != "master-router"][:2]
     queue = [p for p in [by_id.get("master-router")] if p]
     queue += [by_id[i] for i in also_open if i in by_id] + positions + recipes
@@ -133,9 +149,20 @@ def route(root: Path, question: str, also_open: list[str] = ()) -> dict:
         loaded.append(page)
         size += len(page.render())
         queue += [by_id[i] for i in page.meta.get("depends_on") or [] if i in by_id]
-    others = [{"id": p.id, "title": p.meta.get("title", "")} for p in all_pages
-              if p not in loaded and p.path.startswith("positions/")]
-    return {"loaded": loaded, "others": others}
+    others = [{"id": p.id, "title": p.meta.get("title", "")} for _, p in about if p not in loaded][:MAX_LISTED]
+    return {"loaded": loaded, "others": others, "terms": [line for line, _ in terms]}
+
+
+def glossary_matches(root: Path, asked: set[str]) -> list[tuple[str, str]]:
+    """Glossary lines whose term is in the question, each with the page it came from."""
+    found = []
+    for line in (root / "glossary.md").read_text().splitlines():
+        match = re.match(r"- \*\*(.+?)\*\*: .*\(([a-z0-9-]+)\)$", line)
+        if match:
+            term = words(re.sub(r"\(.*?\)", "", match.group(1))) - STOP
+            if term and term <= asked:
+                found.append((line, match.group(2)))
+    return found
 
 
 # --- Linter ----------------------------------------------------------------------------------------
