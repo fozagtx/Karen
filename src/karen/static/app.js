@@ -596,7 +596,7 @@ async function openSecurity() {
     scan.replaceChildren(h("ul", { class: "divide-y divide-line rounded-xl border border-line" }, s.providers.map((p) =>
       h("li", { class: "flex items-start justify-between gap-4 px-4 py-2.5" }, h("span", {}, p.name, p.found.length > 0 && h("span", { class: "block font-mono text-xs text-bad" }, p.found.join(", "))),
         h("span", { class: `badge ${p.clean ? "good" : "bad"}` }, p.clean ? "No key here" : "Key found")))),
-    h("p", { class: "mt-2 text-sm text-muted" }, `Checked just now: ${s.checked.variables} variable names across ${plural(s.checked.processes, "process", "processes")}, and ${plural(s.checked.files, "file")} in my folder. Files are checked for OpenAI, Anthropic, OpenRouter and Pinecone key formats; Box and Deepgram keys have no fixed format, so those are checked by variable name.`),
+    h("p", { class: "mt-2 text-sm text-muted" }, `Checked just now: ${s.checked.variables} variable names across ${plural(s.checked.processes, "process", "processes")}, and ${plural(s.checked.files, "file")} in my folder. Files are checked for Pinecone keys and the common language model key formats. Box, Deepgram and some model keys have no fixed format, so those are checked by variable name.`),
     s.other.length > 0 && h("p", { class: "mt-2 text-sm text-warn" }, `Other names that look like credentials: ${s.other.join(", ")}`));
   } catch (error) { scan.replaceChildren(h("p", { class: "text-bad" }, error.message)); }
 }

@@ -90,7 +90,7 @@ class AgentError(Exception):
 def binary() -> str:
     found = os.environ.get("ZEROCLAW_BIN") or shutil.which("zeroclaw") or str(config.HOME / "bin" / "zeroclaw")
     if not Path(found).exists():
-        raise AgentError("ZeroClaw is not installed. Run scripts/setup_sprite.sh.")
+        raise AgentError("ZeroClaw is not installed. See step 5 in the README.")
     return found
 
 

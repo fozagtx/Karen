@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install or update Karen. Run this inside the Sprite, from the repository. Safe to run again.
+# Usage: scripts/setup_sprite.sh <your language model connector, as sprite-env knows it>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 home="$PWD"
@@ -40,7 +41,8 @@ if command -v sprite-env >/dev/null; then
   fill box box
   fill pinecone pinecone
   fill deepgram deepgram api.deepgram.com
-  fill llm openrouter openai anthropic
+  if [ -n "${1:-}" ]; then fill llm "$1"
+  elif grep -q '^llm = ""' karen.toml; then echo "     llm: run this again with your model connector's name, or fill it in by hand"; fi
   .venv/bin/python -m karen.preflight || echo "     Fix the lines marked FAIL, then run this again."
 else
   echo "     sprite-env is not here, so this is not a Sprite. Fill in karen.toml by hand."

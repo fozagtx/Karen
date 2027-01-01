@@ -9,10 +9,11 @@ import httpx
 from . import config, connectors
 
 PROVIDERS = {"Box": ("BOX",), "Pinecone": ("PINECONE",), "Deepgram": ("DEEPGRAM",),
-             "Language model": ("OPENAI", "ANTHROPIC", "OPENROUTER", "LLM", "GEMINI")}
+             "Language model": ("LLM", "OPENAI", "ANTHROPIC", "OPENROUTER", "GEMINI", "GOOGLE_API", "GROQ", "MISTRAL",
+                                "TOGETHER", "FIREWORKS", "DEEPSEEK", "XAI", "COHERE", "CEREBRAS")}
 SECRET_NAME = re.compile(r"(API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|PRIVATE_KEY)", re.I)
 SECRET_VALUE = {
-    "Language model": re.compile(rb"\bsk-(?:ant-|or-|proj-)?[A-Za-z0-9_-]{20,}"),
+    "Language model": re.compile(rb"\b(?:sk-|gsk_|xai-|AIza)[A-Za-z0-9_-]{20,}"),
     "Pinecone": re.compile(rb"\bpcsk_[A-Za-z0-9_]{20,}"),
 }
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", "bin"}

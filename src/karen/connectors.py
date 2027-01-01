@@ -188,19 +188,38 @@ def llm_uri() -> str:
     return f"{base('llm')}/{prefix}".rstrip("/")
 
 
+_limit_field = {}  # model -> the name its provider uses for the reply limit
+
+
+async def complete(model: str, messages: list[dict], limit: int, prefix: str | None = None, **extra) -> dict:
+    """One chat completion from whichever provider the connector holds."""
+    if prefix is None:
+        prefix = config.load()["routes"]["llm_prefix"]
+    path = f"{prefix.strip('/')}/chat/completions".lstrip("/")
+    field = _limit_field.get(model, "max_tokens")
+    try:
+        reply = await request("llm", "POST", path, json={"model": model, "messages": messages, field: limit, **extra})
+    except ConnectorError as e:
+        # Newer OpenAI models refuse max_tokens and name the field they want instead.
+        if e.status != 400 or field != "max_tokens" or "max_completion_tokens" not in str(e):
+            raise
+        field = "max_completion_tokens"
+        reply = await request("llm", "POST", path, json={"model": model, "messages": messages, field: limit, **extra})
+    _limit_field[model] = field
+    return reply.json()
+
+
 async def llm_json(system: str, user: str, *, judge: bool = False, check=None) -> dict:
     """One completion that must be a JSON object. `check` may raise ValueError; the model gets one chance to fix it."""
     llm = config.load()["llm"]
     model = (judge and llm["judge_model"]) or llm["model"]
     if not model:
         raise ConnectorError("llm", "No model is set. Add llm.model to karen.toml.")
-    prefix = config.load()["routes"]["llm_prefix"].strip("/")
     messages = [{"role": "system", "content": system + "\n\nReply with one JSON object and nothing else."},
                 {"role": "user", "content": user}]
     problem = ""
     for _ in range(3):
-        body = (await request("llm", "POST", f"{prefix}/chat/completions".lstrip("/"), json={
-            "model": model, "messages": messages, "max_tokens": 6000})).json()
+        body = await complete(model, messages, 6000)
         text = body["choices"][0]["message"].get("content") or ""
         try:
             match = re.search(r"\{.*\}", text, re.S)

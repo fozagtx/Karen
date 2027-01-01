@@ -40,35 +40,205 @@ Corrections are kept apart from what came out of the documents, so syncing a cha
 
 ## Set it up
 
-**1. Create the connectors** in the Fly dashboard under Sprites → Connectors. A connector refuses every Sprite until you
-give it an access policy. Allow your Sprite, and only these calls:
+Do the steps in order. Steps 1–3 happen in your browser, step 4 on your own computer, and steps 5–8 inside the Sprite.
+Your keys go into Fly's dashboard only. Never put one in this repository, in `karen.toml` or on the Sprite.
 
-| Connector | Allow |
-| --- | --- |
-| Box | `GET 2.0/folders/*`, `GET 2.0/files/*/content`, `POST 2.0/folders`, `POST upload/files/content` |
-| Pinecone | `POST embed`, `POST indexes/karen/query`, `POST indexes/karen/upsert` |
-| Deepgram | `POST v1/listen` |
-| OpenRouter or OpenAI | `POST …/chat/completions` |
+You need accounts with [Fly.io](https://fly.io), [Box](https://box.com), [Pinecone](https://pinecone.io) and
+[Deepgram](https://deepgram.com).
 
-If a service has no ready-made connector, use a custom API connector with the same calls.
+**Bring your own key for the language model.** Karen has no default provider or model. Use any provider that offers an
+OpenAI-style `chat/completions` address, and any of its models that can call tools.
 
-**2. Create a Pinecone index** called `karen`: dense, 1024 dimensions, cosine.
+### 1. Prepare Box and Pinecone
 
-**3. Install it on the Sprite:**
+- **Box:** make a folder for the files Karen may read, and put a few in it. Open the folder and copy the number at the
+  end of its address: in `app.box.com/folder/123456789` it is `123456789`.
+- **Pinecone:** create an index with these settings. Choose your own vectors, not an integrated embedding model.
+
+  | Setting | Value |
+  | --- | --- |
+  | Name | `karen` |
+  | Type | dense |
+  | Dimension | `1024` |
+  | Metric | cosine |
+
+### 2. Create the Sprite
+
+On your own computer (macOS or Linux), install the Sprites command line, sign in and create the Sprite:
 
 ```bash
+curl -fsSL https://sprites.dev/install.sh | sh
+sprite login
 sprite create karen
-sprite console -s karen
-git clone https://github.com/fozagtx/Karen.git /workspace/karen && cd /workspace/karen
-scripts/setup_sprite.sh
 ```
 
-The script installs ZeroClaw (checksum verified) and the Python packages, finds your connector addresses, tests each
-one and starts the service. Then set two things in `karen.toml`: `box.folder_id` (the number in the folder's Box
-address) and `llm.model`. Run the script again to re-test.
+If that leaves you in a shell inside the Sprite, type `exit` to come back.
+
+### 3. Add the four connectors
+
+In the Fly dashboard, open **Sprites → Connectors** and add these:
+
+| Connector | What it asks for |
+| --- | --- |
+| Box | sign in with Box |
+| Pinecone | an API key from the Pinecone console |
+| Deepgram | an API key from the Deepgram console |
+| Your model provider | your own API key for it |
+
+If your model provider isn't in the list, choose **Custom API**. Enter the provider's base address (the part before
+`/chat/completions`) and your key, sent as a bearer token.
+
+**Then give each one an access policy that includes the `karen` Sprite.** Without a policy, a connector refuses every
+Sprite. Leave its path limits open for now; step 9 tightens them.
+
+### 4. Copy the code to the Sprite
+
+If this repository is **private**, run this on your own computer. It sends the code over without putting a GitHub login
+on the Sprite:
+
+```bash
+git clone https://github.com/fozagtx/Karen.git && cd Karen
+git archive --format=tar.gz HEAD | sprite exec -s karen -- bash -c 'mkdir -p ~/karen && tar -xzf - -C ~/karen'
+```
+
+If it is **public**, skip that and run `git clone https://github.com/fozagtx/Karen.git ~/karen` inside the Sprite.
+
+Now open a shell in the Sprite. Everything up to step 8 runs there:
+
+```bash
+sprite console -s karen
+cd ~/karen && ls        # you should see karen.example.toml
+```
+
+### 5. Install ZeroClaw and the Python packages
+
+```bash
+V=v0.9.1; T=x86_64-unknown-linux-gnu
+curl -fsSL -o /tmp/zeroclaw.tgz https://github.com/zeroclaw-labs/zeroclaw/releases/download/$V/zeroclaw-$T.tar.gz
+echo "970e2fe0f2edb7d3fe5bb76b23540e37e69f13fd20f910996003ad3615b1d6e8  /tmp/zeroclaw.tgz" | sha256sum -c
+mkdir -p bin && tar -xzf /tmp/zeroclaw.tgz -C bin zeroclaw
+bin/zeroclaw --version
+
+python3 --version       # must be 3.11 or newer
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+The checksum line must say `OK`. On an ARM machine (`uname -m` says `aarch64`), use `scripts/setup_sprite.sh` instead.
+
+### 6. Fill in karen.toml
+
+Ask the Sprite for each connector's address:
+
+```bash
+sprite-env connectors find box
+sprite-env connectors find pinecone
+sprite-env connectors find deepgram
+sprite-env connectors list        # find your model provider's connector here
+```
+
+Each connector has an address like `http://sprite.internal/v1/gateway/box/<connection id>`. On older Sprites it starts with
+`https://api.sprites.dev/v1/gateway/`. If one says `restricted`, its access policy leaves this Sprite out: go back to
+step 3.
+
+Copy the example and open it in an editor:
+
+```bash
+cp karen.example.toml karen.toml
+nano karen.toml         # or vi
+```
+
+Set these, and leave the rest alone:
+
+```toml
+[connectors]
+box = "the Box address"
+pinecone = "the Pinecone address"
+deepgram = "the Deepgram address"
+llm = "your model provider's address"
+
+[box]
+folder_id = "123456789"     # your number from step 1; "0" means your whole Box account
+
+[llm]
+model = "the model you want"  # exactly as your provider writes it
+```
+
+Not sure of the model's exact name? Leave it empty and do step 7. It lists the models your key can use, if your provider
+offers a list.
+
+### 7. Test the real connections
+
+```bash
+.venv/bin/python -m karen.preflight
+```
+
+This calls all four services once and checks that your model can call tools. You want:
+
+```
+ok    Box
+ok    Pinecone
+ok    Deepgram
+ok    The language model
+```
+
+Fix any `FAIL` with the table below and run it again. Don't go on until all four say `ok`.
+
+### 8. Start Karen
+
+```bash
+sprite-env services create karen --cmd "$PWD/.venv/bin/python" --args "-m,karen.main" --dir "$PWD" --http-port 8080
+curl http://localhost:8080/healthz      # {"ok":true}
+```
+
+Then, on your own computer, run `sprite proxy 8080 -s karen`, leave it running and open <http://localhost:8080>. For the
+Sprite's own web address, run `sprite url -s karen`.
+
+Try it:
+
+1. Press **Sync from Box** and wait for it to finish.
+2. Ask something one of your files answers. The answer should name the file.
+3. Press the microphone button and ask a question by voice.
+4. Press **Correct this** on an answer, approve the fix, and look for a `karen-snapshots` folder in Box. This is the
+   only test of uploading, because step 7 writes nothing to Box.
+
+### 9. Tighten the access policies
+
+Once everything works, limit each connector to the paths Karen uses. Write them in the form the policy editor asks for:
+
+| Connector | Paths |
+| --- | --- |
+| Box | `2.0/folders` and below, `2.0/files/<id>/content`, `upload/files/content` |
+| Pinecone | `embed`, `indexes/karen/query`, `indexes/karen/upsert` |
+| Deepgram | `v1/listen` |
+| Your model provider | the one ending in `chat/completions` |
+
+Run step 7 again afterwards. In Karen, open the security drawer and press **Test Policy Boundary**: it tries a delete
+that should be refused with a 403.
 
 **Keep the Sprite's address private**, which is the default. Karen has no login of its own: anyone who can open the
 page can read your files' contents and change the rulebook. For a public demo, point it at a folder of sample files.
+
+### If something fails
+
+| You see | Do this |
+| --- | --- |
+| `is not connected yet` | That address is still empty in `karen.toml`. |
+| `403` | The connector's access policy doesn't include this Sprite, or its path limits are too tight. |
+| `401` | The key or sign-in saved in the connector is wrong or has expired. Replace it in Fly's dashboard. |
+| Box `404` | `folder_id` is wrong, or the Box account you signed in with can't open that folder. |
+| Pinecone `query answered 404` or `400` | The index isn't called `karen`, or isn't 1024 dimensions. |
+| The language model fails on every path | Check the model's name and that your provider account has credit. If its address has an unusual path, add `[routes]` and `llm_prefix = "the part before /chat/completions"` to the end of `karen.toml`. |
+| `did not call the test tool` | That model can't call tools, which Karen needs. Choose another in `llm.model`. |
+| Box upload fails after approving | Add `[routes]` and `box_upload_prefix = "2.0"` to the end of `karen.toml`. |
+| The page doesn't open | Run `sprite-env services get karen`. To see the error itself, run `sprite-env services stop karen`, then `.venv/bin/python -m karen.main`. |
+
+Changes to `karen.toml` apply straight away. After changing the code, run `sprite-env services restart karen`.
+
+If `restart` isn't available on your Sprite, use `stop` and then `start`.
+
+**Shortcut:** `scripts/setup_sprite.sh <model connector>` does steps 5 to 8 for you. You still set the Box folder and the
+model in `karen.toml`, then run it again.
 
 ## Check-ins while it sleeps
 
@@ -100,8 +270,8 @@ uv venv && uv pip install -e . --group dev
 scripts/build_css.sh     # after changing classes in the page; app.css is committed
 ```
 
-These tests cover the rulebook, linter, router and edit rules, which need no outside service. Everything else is tested
-on a Sprite against the real services: `scripts/setup_sprite.sh` calls each connector and prints `ok` or `FAIL`.
+These tests cover the rulebook, linter, router and edit rules, which need no outside service. Everything else needs the
+real services: `python -m karen.preflight` calls each one and prints `ok` or `FAIL`.
 
 ## Limits
 

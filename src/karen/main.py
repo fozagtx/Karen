@@ -35,7 +35,7 @@ async def keep_time() -> None:
         try:
             cfg = config.load()
             last = (db.get_meta("last_checkin") or {}).get("at") or db.get_meta("last_sync")
-            ready = cfg["connectors"]["box"] and cfg["connectors"]["llm"] and last
+            ready = cfg["connectors"]["box"] and cfg["connectors"]["llm"] and cfg["llm"]["model"] and last
             if ready and time.time() - last > cfg["secretary"]["checkin_hours"] * 3600:
                 failed = db.row("SELECT updated FROM jobs WHERE kind='checkin' AND status='failed' "
                                 "ORDER BY updated DESC LIMIT 1")
@@ -97,7 +97,7 @@ async def state():
     pages = rulebook.pages(config.RULEBOOK)
     running = db.row("SELECT id, kind FROM jobs WHERE status='running' AND kind IN ('sync','checkin') LIMIT 1")
     return {
-        "connectors": {n: bool(u) for n, u in cfg["connectors"].items()},
+        "connectors": {n: bool(u and (n != "llm" or cfg["llm"]["model"])) for n, u in cfg["connectors"].items()},
         "docs": db.rows("SELECT box_id, name, status, reason, position FROM docs ORDER BY name"),
         "pages": [{"path": p.path, "title": p.meta["title"], "file": p.meta.get("source_name"),
                    "corrected": bool(rulebook.section(p.body, rulebook.CORRECTIONS))} for p in pages],

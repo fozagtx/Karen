@@ -26,7 +26,7 @@ llm_embed_model = "text-embedding-3-small"
 model = "nova-3"
 
 [llm]
-model = "anthropic/claude-haiku-5.5"   # any tool-calling model your LLM connector serves
+model = ""                   # your choice: any model your provider serves that can call tools
 judge_model = ""             # diagnoses corrections and grades replays; empty = same as model
 
 [secretary]
