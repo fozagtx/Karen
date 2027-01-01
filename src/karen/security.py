@@ -1,4 +1,4 @@
-"""The zero-secrets proof: look for credentials on this machine, and try something the gateway must refuse."""
+"""The security check: look for credentials on this machine, and try something the gateway must refuse."""
 import json
 import os
 import re

@@ -160,3 +160,18 @@ def test_a_name_in_the_glossary_leads_to_its_page():
     found = rulebook.route(config.RULEBOOK, "Who is Tomasz?")
     assert "lease" in [p.id for p in found["loaded"]] and "site manager" in found["terms"][0]
     assert "van" not in [p.id for p in found["loaded"]]
+
+
+def test_deleting_a_chat_keeps_what_was_approved():
+    from fastapi import HTTPException
+
+    from karen import main
+    for turn, chat, status in (("t1", "chat-one", "done"), ("t2", "chat-two", "done"), ("t3", "chat-busy", "running")):
+        db.insert("turns", id=turn, conversation=chat, question=f"Question {turn}", context=[], status=status, created=1)
+    for pid, turn, status in (("kept", "t1", "approved"), ("draft", "t1", "ready"), ("other", "t2", "ready")):
+        db.insert("proposals", id=pid, turn=turn, correction="x", status=status, created=1)
+    main.forget("chat-one")
+    with pytest.raises(HTTPException):
+        main.forget("chat-busy")
+    assert {r["id"] for r in db.rows("SELECT id FROM turns")} == {"t2", "t3"}
+    assert {r["id"] for r in db.rows("SELECT id FROM proposals")} == {"kept", "other"}

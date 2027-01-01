@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -138,17 +138,69 @@ async def conversation(conversation: str):
             db.rows("SELECT id FROM turns WHERE conversation=? ORDER BY created", conversation)]
 
 
+@app.get("/api/conversations")
+async def conversations():
+    """Past chats, newest first, each named after its first question."""
+    return db.rows("""SELECT conversation AS id, MAX(created) AS updated,
+                        (SELECT question FROM turns f WHERE f.conversation=t.conversation ORDER BY created LIMIT 1) AS title
+                      FROM turns t GROUP BY conversation ORDER BY updated DESC""")
+
+
+def forget(chat: str) -> None:
+    """Delete a chat. Corrections approved in it stay: they are part of the rulebook now."""
+    mine = "turn IN (SELECT id FROM turns WHERE conversation=?)"
+    if (db.row("SELECT id FROM turns WHERE conversation=? AND status='running'", chat)
+            or db.row(f"SELECT id FROM proposals WHERE status='working' AND {mine}", chat)):
+        raise HTTPException(409, "I'm still working in that chat. Delete it once I've finished.")
+    for old in db.rows(f"SELECT id FROM proposals WHERE status!='approved' AND {mine}", chat):
+        shutil.rmtree(config.DATA / "candidates" / old["id"], ignore_errors=True)
+        db.execute("DELETE FROM proposals WHERE id=?", old["id"])
+    db.execute("DELETE FROM turns WHERE conversation=?", chat)
+
+
+@app.delete("/api/conversations/{conversation}")
+async def delete_conversation(conversation: str):
+    found(db.row("SELECT id FROM turns WHERE conversation=? LIMIT 1", conversation))
+    forget(conversation)
+    return {"deleted": 1}
+
+
+async def read_body(request: Request, limit: int, too_big: str) -> bytes:
+    data = bytearray()
+    async for part in request.stream():
+        data += part
+        if len(data) > limit:
+            raise HTTPException(413, too_big)
+    return bytes(data)
+
+
+@app.post("/api/files")
+async def add_file(request: Request, name: str = Query(min_length=1, max_length=200)):
+    """Put a file from the person's own device into their Box folder. The next sync reads it."""
+    name = name.replace("\\", "/").split("/")[-1].strip()
+    try:
+        sync.check_readable(name, int(request.headers.get("content-length") or 0))
+    except sync.Unreadable as e:
+        raise HTTPException(415, f"{name}: {e}.") from e
+    data = await read_body(request, sync.MAX_BYTES, f"{name}: It is larger than 40 MB.")
+    if not data:
+        raise HTTPException(400, f"{name} is empty.")
+    try:
+        entry = await connectors.box_upload(str(config.load()["box"]["folder_id"]), name, data, "application/octet-stream")
+    except connectors.ConnectorError as e:
+        if e.status != 409:
+            raise
+        raise HTTPException(409, f"Your Box folder already has a file called {name}. Rename yours and add it again.") from e
+    return {"id": entry["id"], "name": entry["name"]}
+
+
 @app.post("/api/transcribe")
 async def transcribe(request: Request):
     kind = request.headers.get("content-type", "")
     if not kind.startswith("audio/"):
         raise HTTPException(415, "That is not a recording")
-    audio = bytearray()
-    async for part in request.stream():
-        audio += part
-        if len(audio) > 25_000_000:
-            raise HTTPException(413, "That recording is too long")
-    return {"text": await connectors.transcribe(bytes(audio), kind)}
+    audio = await read_body(request, 25_000_000, "That recording is too long")
+    return {"text": await connectors.transcribe(audio, kind)}
 
 
 @app.post("/api/sync")

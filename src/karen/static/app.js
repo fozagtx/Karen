@@ -98,10 +98,12 @@ function markdown(text) {
 
 const MIC = "M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0M12 18v3";
 const STOP = "M8 8h8v8H8z";
+const PLUS = "M12 5v14M5 12h14";
+const BIN = "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.500 11v5M13.500 11v5";
 
-function icon(d) {
+function icon(d, size = 22) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 22, height: 22, fill: "none", stroke: "currentColor",
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
     "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", d);
@@ -197,9 +199,11 @@ const boxLink = (id, name) => h("a", { href: `https://app.box.com/file/${encodeU
 
 let state = null;
 let syncing = null; // {text, error}
+let chats = [];
+let allChats = false;
 
 async function refresh() {
-  state = await api("/api/state");
+  [state, chats] = await Promise.all([api("/api/state"), api("/api/conversations")]);
   drawSide();
   if (!turns.length) drawThread();
   if (state.running && !syncing) watchSync(state.running.id);
@@ -224,15 +228,63 @@ function missing() {
   return Object.entries(names).filter(([key]) => !state.connectors[key]).map(([, name]) => name);
 }
 
-function syncButton(kind) {
-  return h("button", { class: kind, type: "button", disabled: Boolean(syncing && !syncing.error) || missing().length > 0, onclick: startSync },
-    syncing && !syncing.error ? "Syncing" : "Sync from Box");
+const busy = () => Boolean(syncing && !syncing.error);
+
+function syncButton(kind, label = "Check Box") {
+  return h("button", { class: kind, type: "button", disabled: busy() || missing().length > 0, onclick: startSync }, busy() ? "Working" : label);
+}
+
+function addButton(kind) {
+  return h("button", { class: kind, type: "button", disabled: busy() || missing().length > 0, onclick: () => $("files").click() }, "Add files");
 }
 
 function syncStatus() {
-  if (syncing?.error) return h("p", { class: "mt-2 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad" }, syncing.error);
+  if (syncing?.error) return h("p", { class: "mt-2 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad", role: "alert" }, syncing.error);
   if (syncing) return h("p", { class: "waiting mt-2 text-sm text-muted" }, syncing.text);
   return null;
+}
+
+/** Put files from this device into the Box folder, then read them. */
+async function addFiles(files) {
+  files = [...files];
+  if (!files.length) return;
+  if (missing().length) return notify(`Connect ${missing().join(" and ")} first.`);
+  if (busy()) return notify("I'm still working on your files. Try again in a moment.");
+  notify("");
+  const problems = [];
+  for (const [i, file] of files.entries()) {
+    syncing = { text: files.length > 1 ? `Adding ${i + 1} of ${files.length} to Box` : `Adding ${file.name} to Box` };
+    redrawSync();
+    try {
+      await api(`/api/files?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file, type: "application/octet-stream" });
+    } catch (error) { problems.push(error.message); }
+  }
+  syncing = null;
+  if (problems.length < files.length) await startSync();
+  else redrawSync();
+  if (problems.length) notify(problems.join(" "));
+}
+
+function chatRow(chat) {
+  const row = h("div", { class: "flex items-center gap-1" });
+  const show = () => row.replaceChildren(
+    h("button", { class: `row min-w-0 flex-1 ${chat.id === conversation ? "bg-moss-soft font-medium" : ""}`, type: "button",
+      "aria-current": chat.id === conversation ? "true" : null, onclick: () => { side(false); openChat(chat.id); } }, h("span", { class: "truncate" }, chat.title)),
+    h("button", { class: "icon-button", type: "button", "aria-label": `Delete chat: ${chat.title}`, title: "Delete chat", onclick: ask }, icon(BIN, 18)));
+  const ask = () => {
+    const yes = h("button", { class: "quiet text-bad", type: "button", onclick: async () => {
+      yes.disabled = true;
+      try {
+        await api(`/api/conversations/${chat.id}`, { method: "DELETE" });
+        if (chat.id === conversation) startChat();
+        await refresh();
+      } catch (error) { side(false); notify(error.message); show(); }
+    } }, "Delete");
+    row.replaceChildren(h("span", { class: "flex-1 px-2 py-2 text-sm" }, "Delete this chat?"), yes, h("button", { class: "quiet", type: "button", onclick: show }, "Keep"));
+    yes.focus();
+  };
+  show();
+  return row;
 }
 
 function drawSide() {
@@ -240,28 +292,27 @@ function drawSide() {
   const recipes = state.pages.filter((p) => p.path.startsWith("recipes/"));
   const unread = state.docs.filter((d) => d.status !== "ok");
   const parts = [];
-  parts.push(group("Box", h("p", { class: "text-sm text-muted" }, missing().length ? `Not connected: ${missing().join(", ")}`
-    : state.last_sync ? `Checked ${ago(state.last_sync)}` : "Connected, not read yet"),
-    h("div", { class: "mt-3" }, syncButton("secondary w-full")), syncStatus()));
+  parts.push(group("Your files",
+    h("p", { class: "text-sm text-muted" }, missing().length ? `Not connected: ${missing().join(", ")}`
+      : files.length ? `In your Box folder${state.last_sync ? `, checked ${ago(state.last_sync)}` : ""}` : "Nothing here yet"),
+    h("div", { class: "mt-3 mb-2 flex gap-2" }, addButton("primary flex-1 py-2 text-sm"), syncButton("secondary flex-1 py-2 text-sm")), syncStatus(),
+    files.map((p) => h("button", { class: "row justify-between", type: "button", onclick: () => openPage(p.path, p.title) },
+      h("span", { class: "min-w-0 truncate" }, p.file || p.title), p.corrected && h("span", { class: "shrink-0 text-xs font-medium text-moss" }, "corrected"))),
+    unread.map((d) => h("p", { class: "px-2 py-1.5 text-sm" }, d.name, h("span", { class: "block text-warn" }, `Not read: ${d.reason}`)))));
   if (state.deadlines.length) {
     parts.push(group("Coming up", state.deadlines.slice(0, 5).map((d) =>
       h("button", { class: "row items-start", type: "button", onclick: () => openPage(d.page, d.file || d.page) },
         h("span", { class: "min-w-0" }, h("span", { class: d.days <= 14 ? "font-medium text-warn" : "font-medium" }, day(d.date)),
           h("span", { class: "block text-muted" }, d.what))))));
   }
-  if (files.length) {
-    parts.push(group("What I know", files.map((p) => h("button", { class: "row justify-between", type: "button", onclick: () => openPage(p.path, p.title) },
-      h("span", { class: "min-w-0 truncate" }, p.title), p.corrected && h("span", { class: "shrink-0 text-xs font-medium text-moss" }, "corrected")))));
+  if (chats.length) {
+    parts.push(group("Chats", (allChats ? chats : chats.slice(0, 6)).map(chatRow),
+      chats.length > 6 && h("button", { class: "quiet mt-1", type: "button", onclick: () => { allChats = !allChats; drawSide(); } }, allChats ? "Show fewer" : `Show all ${chats.length}`)));
   }
   parts.push(group("How I work", recipes.map((p) => h("button", { class: "row", type: "button", onclick: () => openPage(p.path, p.title) },
-    h("span", { class: "truncate" }, p.title)))));
-  if (state.corrections) {
-    parts.push(group("Corrections", h("p", { class: "text-sm text-muted" }, `${plural(state.corrections, "correction")} remembered. Each one is tested again before any change.`),
-      h("button", { class: "quiet mt-1 -ml-2.5", type: "button", onclick: testAll }, "Test them now")));
-  }
-  if (unread.length) {
-    parts.push(group("Not read", unread.map((d) => h("p", { class: "py-1 text-sm" }, d.name, h("span", { class: "block text-muted" }, d.reason)))));
-  }
+    h("span", { class: "truncate" }, p.title))),
+    state.corrections > 0 && h("div", { class: "px-2 pt-2 text-sm text-muted" }, `I remember ${plural(state.corrections, "correction")} from you. `,
+      h("button", { class: "underline decoration-line-strong underline-offset-4", type: "button", onclick: testAll }, "Test them again"))));
   $("side-body").replaceChildren(...parts);
 }
 
@@ -326,6 +377,34 @@ function newConversation() {
   return id;
 }
 
+function showChat(id) {
+  conversation = id;
+  localStorage.setItem("karen-conversation", id);
+  turns = [];
+  nodes.clear();
+  proposals.clear();
+  notify("");
+  drawThread();
+}
+
+const startChat = () => showChat(newConversation());
+
+async function openChat(id) {
+  showChat(id);
+  drawSide();
+  try {
+    const rows = await api(`/api/conversations/${id}`);
+    if (id !== conversation) return;
+    for (const row of rows) {
+      if (nodes.has(row.id)) continue; // sent while this was loading
+      addTurn(row);
+      if (row.status === "running") watchTurn(row.id);
+      else if (row.proposal) watchProposal(row.proposal, row.id);
+    }
+    toBottom();
+  } catch (error) { if (id === conversation) notify(error.message); }
+}
+
 function atBottom() {
   const s = $("scroll");
   return s.scrollHeight - s.scrollTop - s.clientHeight < 120;
@@ -341,7 +420,7 @@ function drawThread() {
 }
 
 function welcome() {
-  const box = h("div", { class: "pt-[12vh]" });
+  const box = h("div", { class: "pt-[9vh]" });
   const title = (text) => h("h1", { class: "text-3xl font-semibold tracking-tight text-balance sm:text-4xl" }, text);
   const lead = (text) => h("p", { class: "mt-3 max-w-xl text-lg text-muted text-pretty" }, text);
   if (!state) return box;
@@ -350,15 +429,22 @@ function welcome() {
     box.append(title("Almost ready"), lead(`I still need to be connected to ${missing().join(" and ")}. Add the connector addresses to karen.toml on your Sprite, then reload this page.`));
   } else if (!known.length) {
     box.append(title("Hand me your files"),
-      lead("I'll read your Box folder, write down the rules and dates that matter, and answer from them. If I get something wrong, tell me once."),
-      h("div", { class: "mt-7" }, syncButton("primary")), syncStatus() || "");
+      lead("Add contracts, receipts, notes or voice memos. I'll keep them in your Box folder, write down the rules and dates that matter, and answer from them."),
+      h("div", { class: "mt-7 flex flex-wrap gap-2" }, addButton("primary"), syncButton("secondary", "Read what's in Box")), syncStatus() || "",
+      h("p", { class: "mt-4 text-sm text-muted" }, "PDF, Word, text, CSV and audio, up to 40 MB each."));
   } else {
     const due = state.deadlines[0];
-    const ideas = known.slice(0, 3).map((p) => `What should I know about ${p.title}?`);
-    if (due) ideas.unshift("What dates are coming up that I need to act on?");
-    box.append(title("What do you need?"), lead(`I've read ${plural(known.length, "file")}. Ask by typing or by voice.`),
-      h("div", { class: "mt-7 flex flex-col items-start gap-2" }, ideas.slice(0, 4).map((q) =>
-        h("button", { class: "secondary max-w-full text-left text-sm", type: "button", onclick: () => send(q) }, q))));
+    const ideas = known.slice(0, 3).map((p) => `What are the key points in ${p.file || p.title}?`);
+    if (due) ideas.unshift("What dates do I need to act on?");
+    box.append(title("What do you need?"), lead(`I've read ${plural(known.length, "file")}. Ask by typing or by voice, and I'll show you which file each answer came from.`), syncStatus() || "");
+    if (due) {
+      box.append(h("button", { class: "mt-7 block w-full rounded-2xl bg-moss-soft px-5 py-4 text-left", type: "button", onclick: () => openPage(due.page, due.file || due.page) },
+        h("span", { class: "block text-sm font-medium text-moss" }, due.days === 0 ? "Due today" : `Next date, in ${plural(due.days, "day")}`),
+        h("span", { class: "mt-1 block text-lg font-semibold text-balance" }, due.what),
+        h("span", { class: "mt-1 block text-sm text-muted" }, `${day(due.date)}${due.file ? `, from ${due.file}` : ""}`)));
+    }
+    box.append(h("div", { class: "mt-4 grid gap-2 sm:grid-cols-2" }, ideas.slice(0, 4).map((q) =>
+      h("button", { class: "idea", type: "button", onclick: () => send(q) }, q))));
   }
   return box;
 }
@@ -379,6 +465,7 @@ async function send(question) {
   addTurn({ id, question, status: "running", steps: [] });
   toBottom();
   watchTurn(id);
+  api("/api/conversations").then((list) => { chats = list; drawSide(); }).catch(() => {});
 }
 
 function addTurn(row) {
@@ -575,7 +662,7 @@ function diffTable(file) {
         : [cell("left", r.left, r.kind === "change"), cell("right", r.right, r.kind === "change")]))));
 }
 
-// --- Security proof -----------------------------------------------------------------------------
+// --- Security -----------------------------------------------------------------------------------
 
 async function openSecurity() {
   const scan = h("div", {}, h("p", { class: "waiting text-muted" }, "Searching this computer for keys"));
@@ -586,10 +673,10 @@ async function openSecurity() {
     try { result.replaceChildren(probeResult(await api("/api/security/probe", { method: "POST" }))); }
     catch (error) { result.replaceChildren(h("p", { class: "text-bad" }, error.message)); }
     button.disabled = false;
-  } }, "Test Policy Boundary");
-  sheet("Zero-secrets proof", h("p", { class: "mb-5 text-muted text-pretty" }, "My keys are held by Fly, outside this computer. I can use them only through a gateway that decides what is allowed."),
-    h("h3", { class: "mb-2 font-semibold" }, "Keys on this Sprite"), scan,
-    h("h3", { class: "mt-7 mb-1 font-semibold" }, "What happens if I overstep"),
+  } }, "Try a forbidden delete");
+  sheet("Security", h("p", { class: "mb-5 text-muted text-pretty" }, "The keys to your Box and other accounts are held by Fly, not by me. I can only ask Fly to do things for me, and it refuses what I'm not allowed to do. You can check both here."),
+    h("h3", { class: "mb-2 font-semibold" }, "Is a key stored on my computer?"), scan,
+    h("h3", { class: "mt-7 mb-1 font-semibold" }, "Can I delete your files?"),
     h("p", { class: "mb-4 text-sm text-muted" }, "This sends a real delete request through the Box connector. It names a file that cannot exist, so nothing is at risk."), button, result);
   try {
     const s = await api("/api/security");
@@ -632,25 +719,37 @@ $("open-security").addEventListener("click", openSecurity);
 $("sheet-close").addEventListener("click", () => $("sheet").close());
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") side(false); });
-$("new").addEventListener("click", () => {
-  conversation = newConversation();
-  turns = [];
-  nodes.clear();
-  proposals.clear();
-  notify("");
-  drawThread();
-  $("question").focus();
-});
+$("new").addEventListener("click", () => { startChat(); drawSide(); $("question").focus(); });
+$("close-side").addEventListener("click", () => side(false));
 microphone($("mic"), "Ask by voice", send, notify);
+
+$("add").append(icon(PLUS));
+$("add").addEventListener("click", () => $("files").click());
+$("files").addEventListener("change", (e) => { const picked = [...e.target.files]; e.target.value = ""; side(false); addFiles(picked); });
+for (const type of ["dragover", "dragleave", "drop"]) {
+  document.addEventListener(type, (e) => {
+    if (!e.dataTransfer?.types.includes("Files")) return;
+    e.preventDefault();
+    document.body.classList.toggle("dropping", type === "dragover");
+    if (type === "drop") addFiles(e.dataTransfer.files);
+  });
+}
+
+function theme(dark) {
+  if (dark) document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
+  $("theme").textContent = dark ? "Light mode" : "Dark mode";
+}
+$("theme").addEventListener("click", () => {
+  const dark = !document.documentElement.hasAttribute("data-theme");
+  localStorage.setItem("karen-theme", dark ? "dark" : "light");
+  theme(dark);
+});
+theme(localStorage.getItem("karen-theme") === "dark");
 
 try {
   await refresh();
-  for (const row of await api(`/api/conversations/${conversation}`)) {
-    addTurn(row);
-    if (row.status === "running") watchTurn(row.id);
-    else if (row.proposal) watchProposal(row.proposal, row.id);
-  }
-  toBottom();
+  await openChat(conversation);
 } catch (error) {
   notify(error.message);
 }

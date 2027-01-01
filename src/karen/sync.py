@@ -48,12 +48,16 @@ def _extract(name: str, data: bytes) -> str:
     raise Unreadable(f"I can't read {kind or 'this kind of'} files yet")
 
 
-async def read_file(item: dict) -> str:
-    kind = PurePosixPath(item["name"]).suffix.lower()
-    if not audio_type(item["name"]) and kind not in TEXT | {".csv", ".html", ".htm", ".pdf", ".docx"}:
+def check_readable(name: str, size: int) -> None:
+    kind = PurePosixPath(name).suffix.lower()
+    if not audio_type(name) and kind not in TEXT | {".csv", ".html", ".htm", ".pdf", ".docx"}:
         raise Unreadable(f"I can't read {kind or 'this kind of'} files yet")
-    if (item.get("size") or 0) > MAX_BYTES:
+    if size > MAX_BYTES:
         raise Unreadable("It is larger than 40 MB")
+
+
+async def read_file(item: dict) -> str:
+    check_readable(item["name"], item.get("size") or 0)
     data = await connectors.box_download(item["id"])
     if audio_type(item["name"]):
         text = await connectors.transcribe(data, audio_type(item["name"]))

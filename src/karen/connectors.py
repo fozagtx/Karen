@@ -99,9 +99,17 @@ async def box_download(file_id: str) -> bytes:
     return (await request("box", "GET", f"2.0/files/{file_id}/content")).content
 
 
+async def box_upload(parent: str, name: str, content: bytes, kind: str) -> dict:
+    attributes = json.dumps({"name": name, "parent": {"id": parent}})
+    # Box needs `attributes` before the file part; httpx keeps this order.
+    parts = [("attributes", (None, attributes, "application/json")), ("file", (name, content, kind))]
+    prefix = config.load()["routes"]["box_upload_prefix"].strip("/")
+    sent = await request("box", "POST", f"{prefix}/files/content", files=parts, retry=False)
+    return sent.json()["entries"][0]
+
+
 async def box_upload_snapshot(name: str, content: bytes) -> dict:
-    cfg = config.load()
-    parent = str(cfg["box"]["folder_id"])
+    parent = str(config.load()["box"]["folder_id"])
     folder = None
     offset = 0
     while folder is None:
@@ -115,12 +123,7 @@ async def box_upload_snapshot(name: str, content: bytes) -> dict:
     if folder is None:
         folder = (await request("box", "POST", "2.0/folders", json={
             "name": SNAPSHOT_FOLDER, "parent": {"id": parent}})).json()["id"]
-    attributes = json.dumps({"name": name, "parent": {"id": folder}})
-    # Box needs `attributes` before the file part; httpx keeps this order.
-    parts = [("attributes", (None, attributes, "application/json")), ("file", (name, content, "application/zip"))]
-    prefix = cfg["routes"]["box_upload_prefix"].strip("/")
-    sent = await request("box", "POST", f"{prefix}/files/content", files=parts, retry=False)
-    entry = sent.json()["entries"][0]
+    entry = await box_upload(folder, name, content, "application/zip")
     return {"file_id": entry["id"], "name": name, "folder": SNAPSHOT_FOLDER}
 
 

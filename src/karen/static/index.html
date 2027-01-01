@@ -13,22 +13,24 @@
 <div class="flex h-full">
 
   <aside id="side" class="fixed inset-y-0 left-0 z-20 flex w-[19rem] -translate-x-full flex-col border-r border-line bg-panel transition-transform duration-200 data-open:translate-x-0 lg:static lg:translate-x-0" aria-label="Your files">
-    <div class="flex h-16 shrink-0 items-center gap-2.5 px-5">
-      <img src="/static/karen.svg" alt="" class="size-7">
-      <span class="text-xl font-semibold tracking-tight">Karen</span>
+    <div class="flex h-16 shrink-0 items-center justify-between px-5">
+      <span class="flex items-center gap-2.5"><img src="/static/karen.svg" alt="" class="size-7"><span class="text-xl font-semibold tracking-tight">Karen</span></span>
+      <button id="close-side" class="quiet -mr-2.5 lg:hidden">Close</button>
     </div>
     <div id="side-body" class="min-h-0 flex-1 overflow-y-auto px-5 pb-6"></div>
     <div class="shrink-0 border-t border-line p-3">
-      <button id="open-security" class="row"><span class="size-2 rounded-full bg-moss"></span>Zero-secrets proof</button>
+      <button id="open-security" class="row">Security</button>
+      <button id="theme" class="row">Dark mode</button>
+      <p class="px-2 pt-2 text-xs text-muted">Karen is a <a class="underline decoration-line-strong underline-offset-4" href="https://github.com/zeroclaw-labs/zeroclaw" target="_blank" rel="noopener">ZeroClaw</a> agent on a Fly.io Sprite</p>
     </div>
   </aside>
   <div id="shade" class="fixed inset-0 z-10 hidden bg-black/40 lg:hidden"></div>
 
   <main class="flex min-w-0 flex-1 flex-col">
     <header class="flex h-16 shrink-0 items-center justify-between gap-3 px-4 sm:px-6">
-      <button id="open-side" class="quiet lg:hidden" aria-controls="side">Your files</button>
+      <button id="open-side" class="quiet flex items-center gap-2 lg:hidden" aria-controls="side"><img src="/static/karen.svg" alt="" class="size-6">Files and chats</button>
       <span class="hidden lg:block"></span>
-      <button id="new" class="quiet">New conversation</button>
+      <button id="new" class="quiet">New chat</button>
     </header>
     <div id="scroll" class="min-h-0 flex-1 overflow-y-auto">
       <div id="thread" class="mx-auto flex max-w-3xl flex-col gap-9 px-4 pt-2 pb-8 sm:px-6" aria-live="polite"></div>
@@ -37,7 +39,9 @@
       <p id="notice" class="mb-2 hidden rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn" role="status"></p>
       <div class="flex items-end gap-2 rounded-2xl border border-line-strong bg-card p-2 focus-within:border-moss">
         <label for="question" class="sr-only">Ask Karen</label>
-        <textarea id="question" rows="1" maxlength="8000" placeholder="Ask about your files" class="max-h-48 min-h-11 flex-1 resize-none bg-transparent px-3 py-2.5 outline-none placeholder:text-muted"></textarea>
+        <textarea id="question" rows="1" maxlength="8000" placeholder="Ask about your files" class="max-h-48 min-h-11 flex-1 resize-none bg-transparent px-1 py-2.5 outline-none placeholder:text-muted"></textarea>
+        <button type="button" id="add" class="mic" aria-label="Add files" title="Add files"></button>
+        <input id="files" type="file" multiple class="hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md,.markdown,.csv,.html,.htm,.json,.yaml,.yml,.eml,.log,.mp3,.m4a,.wav,.webm,.ogg,.flac">
         <button type="button" id="mic" class="mic" aria-label="Ask by voice"></button>
         <button type="submit" id="send" class="primary h-11">Ask</button>
       </div>
