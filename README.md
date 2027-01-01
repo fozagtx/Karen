@@ -1,27 +1,55 @@
 # Karen
 
-Karen is a personal secretary on its own private computer. It reads the contracts, receipts and notes in your Box
-folder, answers by text or voice, and sleeps when you don't need it. When it gets something wrong, you correct it once.
-It finds the cause, tests a fix, and keeps the rule after you approve it.
+**A personal secretary built on [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw).** Give Karen your contracts,
+receipts, notes and voice memos. Ask by typing or talking, and every answer names the file it came from. Correct her
+once and she keeps the rule.
 
-It runs on a [Fly.io Sprite](https://sprites.dev) with [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) as the
-agent. Box, Pinecone, Deepgram and the language model are all reached through Sprites connectors, so no API key is ever
-on the Sprite.
+<a href="https://github.com/zeroclaw-labs/zeroclaw"><img src="https://raw.githubusercontent.com/zeroclaw-labs/zeroclaw/master/docs/assets/zeroclaw-banner.png" alt="Built on ZeroClaw" width="420"></a>
 
-## How it works
+Karen *is* a ZeroClaw agent. ZeroClaw does the thinking loop: it talks to the model, chooses tools and decides when it's
+done. This project gives that agent a name, a job, a memory it can be corrected on, and a page to talk to it. It runs on
+a [Fly.io Sprite](https://sprites.dev), a small private computer that sleeps when you don't need it.
+
+| You can | How |
+| --- | --- |
+| Add files | Press **Add files**, or drop them on the page. They go into your own Box folder. |
+| Ask | Type, or press the microphone. |
+| Check an answer | Open the file it names, or **What I looked at**. |
+| Fix an answer | Press **Correct this**. You approve the change before it counts. |
+| Manage chats | Reopen or delete any past chat from the side panel. |
+| See what's due | Dates to act on appear on the home screen. |
+
+## How Karen uses ZeroClaw
 
 ```
-browser ──► FastAPI on :8080 ──► zeroclaw (a fresh process for each question)
-                 ▲                    │ 
-                 └── /mcp/<token> ◄───┘  tools: rulebook_route, pinecone_search, submit_answer, …
-                 │
-                 └──► Sprites gateway ──► Box · Pinecone · Deepgram · language model
+your browser ──► Karen's page and API
+                      │  starts one ZeroClaw process for each question
+                      ▼
+                  ZeroClaw agent ──► language model (your key, your choice)
+                      │  calls Karen's tools over MCP
+                      ▼
+      rulebook · file search · sync · corrections · submit_answer
+                      │
+                      ▼
+      Fly.io connectors ──► Box · Pinecone · Deepgram
 ```
 
-**Answering.** Each question starts a new ZeroClaw process with a one-time tool address. Plain word matching picks the
-rulebook pages to load, so the same question always loads the same pages. Karen searches Pinecone only if those pages
-don't settle it. An answer can cite only files that were opened for that question, and the server checks this. If the
-question is ambiguous, Karen asks instead of guessing.
+- **One process per question.** [`zeroclaw.toml`](zeroclaw.toml) is filled in and a new `zeroclaw agent` starts each time.
+  Nothing carries over by accident, which is what makes re-testing a correction fair.
+- **Only Karen's tools.** ZeroClaw can run shell commands, browse and edit files. Here it gets none of that, only the
+  tools in [`tools.py`](src/karen/tools.py), through an address that works for one question.
+- **Answers are checked.** The agent must finish by calling `submit_answer`, and the server accepts only files that were
+  really opened for that question.
+- **Any model.** ZeroClaw speaks the OpenAI-style format, so you bring your own provider, key and model.
+
+ZeroClaw has its own dashboard, made for running agents: config, schedules and tools. Karen has a separate page because
+the person using it only needs files, chats and answers.
+
+## How answers and corrections work
+
+**Answering.** Plain word matching picks the rulebook pages to load, so the same question always loads the same pages.
+Karen searches Pinecone only if those pages don't settle it. If the question is ambiguous, Karen asks instead of
+guessing.
 
 **Correcting.**
 
@@ -51,8 +79,8 @@ OpenAI-style `chat/completions` address, and any of its models that can call too
 
 ### 1. Prepare Box and Pinecone
 
-- **Box:** make a folder for the files Karen may read, and put a few in it. Open the folder and copy the number at the
-  end of its address: in `app.box.com/folder/123456789` it is `123456789`.
+- **Box:** make a folder for Karen. It can be empty, because you can add files from Karen's page later. Open it and copy
+  the number at the end of its address: in `app.box.com/folder/123456789` it is `123456789`.
 - **Pinecone:** create an index with these settings. Choose your own vectors, not an integrated embedding model.
 
   | Setting | Value |
@@ -196,11 +224,11 @@ Sprite's own web address, run `sprite url -s karen`.
 
 Try it:
 
-1. Press **Sync from Box** and wait for it to finish.
+1. Press **Add files** and choose one of your own. Karen puts it in your Box folder and reads it. If the folder already
+   has files, press **Check Box** instead.
 2. Ask something one of your files answers. The answer should name the file.
 3. Press the microphone button and ask a question by voice.
-4. Press **Correct this** on an answer, approve the fix, and look for a `karen-snapshots` folder in Box. This is the
-   only test of uploading, because step 7 writes nothing to Box.
+4. Press **Correct this** on an answer, approve the fix, and look for a `karen-snapshots` folder in Box.
 
 ### 9. Tighten the access policies
 
@@ -213,13 +241,20 @@ Once everything works, limit each connector to the paths Karen uses. Write them 
 | Deepgram | `v1/listen` |
 | Your model provider | the one ending in `chat/completions` |
 
-Run step 7 again afterwards. In Karen, open the security drawer and press **Test Policy Boundary**: it tries a delete
-that should be refused with a 403.
+Run step 7 again afterwards. In Karen, open **Security** and press **Try a forbidden delete**: Fly should refuse
+it with a 403.
 
-**Keep the Sprite's address private**, which is the default. Karen has no login of its own: anyone who can open the
-page can read your files' contents and change the rulebook. For a public demo, point it at a folder of sample files.
+## Who can open Karen
 
-### If something fails
+Only people signed in to Fly.io who belong to your Fly organization. Everyone else is sent to Fly's login page. That is
+the default, and it is the only lock: Karen has no login of its own, so anyone who gets past it can read your files'
+contents and change the rulebook.
+
+- Don't set the Sprite's address to *public* while it holds private files.
+- Check who is in your Fly organization, and remove anyone who shouldn't see them.
+- Give every connector the name prefix `karen`, so your other Sprites can't use your Box or your keys.
+
+## If something fails
 
 | You see | Do this |
 | --- | --- |
@@ -262,6 +297,12 @@ evals/regression.json    every approved correction, re-tested before each new on
 data/                    SQLite database and earlier rulebooks
 ```
 
+## Telegram, Slack and other channels
+
+Not built yet. ZeroClaw supports Telegram, Slack, Discord, WhatsApp and others, so the agent side exists. The open question
+is the bot's key, which must stay off the Sprite like the rest. Fly has Slack and Discord connectors that can hold it.
+It had none for Telegram when this was written.
+
 ## Development
 
 ```bash
@@ -279,5 +320,10 @@ real services: `python -m karen.preflight` calls each one and prints `ok` or `FA
   under "Not read".
 - The replay test uses a language model, so a correct fix can occasionally fail it. "Try again" repeats the checks.
 - If the Sprite restarts during a sync or a correction, Karen says so and you start it again.
+
+## Credits
+
+The agent is [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw), used under its MIT or Apache 2.0 license. The ZeroClaw
+name and logo are trademarks of ZeroClaw Labs, shown here only as credit. This project isn't affiliated with them.
 
 Figtree, the page's typeface, is used under the SIL Open Font License (`src/karen/static/figtree-LICENSE.txt`).
