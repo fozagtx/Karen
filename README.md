@@ -1,14 +1,10 @@
 # Karen
 
-**A personal secretary built on [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw).** Give Karen your contracts,
-receipts, notes and voice memos. Ask by typing or talking, and every answer names the file it came from. Correct her
-once and she keeps the rule.
+**A personal secretary that lives on a [Fly.io](https://fly.io) stateful computer, on call 24/7.** Built for Fly.io
+Hack-mas, with [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) as the agent.
 
-<a href="https://github.com/zeroclaw-labs/zeroclaw"><img src="https://raw.githubusercontent.com/zeroclaw-labs/zeroclaw/master/docs/assets/zeroclaw-banner.png" alt="Built on ZeroClaw" width="420"></a>
-
-Karen *is* a ZeroClaw agent. ZeroClaw does the thinking loop: it talks to the model, chooses tools and decides when it's
-done. This project gives that agent a name, a job, a memory it can be corrected on, and a page to talk to it. It runs on
-a [Fly.io Sprite](https://sprites.dev), a small private computer that sleeps when you don't need it.
+Give Karen your contracts, receipts, notes and voice memos. Ask by typing or talking, and every answer names the file it
+came from. Correct her once and she keeps the rule.
 
 | You can | How |
 | --- | --- |
@@ -19,31 +15,54 @@ a [Fly.io Sprite](https://sprites.dev), a small private computer that sleeps whe
 | Manage chats | Reopen or delete any past chat from the side panel. |
 | See what's due | Dates to act on appear on the home screen. |
 
-## How Karen uses ZeroClaw
+## Why Fly.io
+
+Karen needs a computer of her own that remembers things and can be trusted with your accounts. Two parts of Fly.io make
+that possible:
+
+- **A [Sprite](https://sprites.dev) is her computer.** Her rulebook, past chats and every correction you approve are on
+  its disk. It sleeps when nobody needs it and wakes with everything still there when you open the page.
+- **Sprites connectors hold the keys.** Karen uses your Box, Pinecone, Deepgram and language model accounts, but no API key
+  is ever on the Sprite. Fly adds the key to each request on the way out and refuses what isn't allowed. Karen's
+  **Security** page shows this live: it asks Box to delete a file, and Fly blocks it.
+
+Fly also guards the front door. The Sprite's address opens only for people in your Fly organization.
+
+## What Karen is built with
+
+| Integration | What it does | How it connects |
+| --- | --- | --- |
+| **Fly.io Sprite** | Karen's computer: runs everything and keeps her memory | – |
+| **Sprites connectors** | Hold every key and decide what Karen may do | – |
+| **Box** | Your files, and a backup each time you approve a correction | Fly connector |
+| **Pinecone** | Finds the right passage when her rules don't settle a question | Fly connector |
+| **Deepgram** | Turns your voice and your recordings into text | Fly connector |
+| **Your language model** | Any OpenAI-style provider that can call tools, with your own key | Fly connector |
+| **ZeroClaw** | The agent that works through each question | Runs on the Sprite |
+
+## How it fits together
 
 ```
-your browser ──► Karen's page and API
-                      │  starts one ZeroClaw process for each question
-                      ▼
-                  ZeroClaw agent ──► language model (your key, your choice)
-                      │  calls Karen's tools over MCP
-                      ▼
-      rulebook · file search · sync · corrections · submit_answer
-                      │
-                      ▼
-      Fly.io connectors ──► Box · Pinecone · Deepgram
+your browser
+     │  Fly.io login
+     ▼
+┌─ Fly.io Sprite ─────────────────────────────────────────┐
+│  Karen's page and API ──► ZeroClaw agent                │
+│         ▲                      │ calls Karen's tools    │
+│         └──────────────────────┘                        │
+│  on disk: rulebook · corrections · chats                │
+└─────────────────────────┬───────────────────────────────┘
+                          │  no keys in here
+                          ▼
+              Fly.io Sprites connectors  ◄── your keys live here
+                          │
+                          ▼
+        Box · Pinecone · Deepgram · language model
 ```
 
-- **One process per question.** [`zeroclaw.toml`](zeroclaw.toml) is filled in and a new `zeroclaw agent` starts each time.
-  Nothing carries over by accident, which is what makes re-testing a correction fair.
-- **Only Karen's tools.** ZeroClaw can run shell commands, browse and edit files. Here it gets none of that, only the
-  tools in [`tools.py`](src/karen/tools.py), through an address that works for one question.
-- **Answers are checked.** The agent must finish by calling `submit_answer`, and the server accepts only files that were
-  really opened for that question.
-- **Any model.** ZeroClaw speaks the OpenAI-style format, so you bring your own provider, key and model.
-
-ZeroClaw has its own dashboard, made for running agents: config, schedules and tools. Karen has a separate page because
-the person using it only needs files, chats and answers.
+Each question starts a new ZeroClaw process, set up from [`zeroclaw.toml`](zeroclaw.toml), so nothing carries over by
+accident. ZeroClaw can normally run commands and edit files. Here it gets only Karen's own tools
+([`tools.py`](src/karen/tools.py)), and the server accepts only sources that were really opened for that question.
 
 ## How answers and corrections work
 
