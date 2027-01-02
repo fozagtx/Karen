@@ -6,6 +6,17 @@ Hack-mas, with [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) as the agen
 Give Karen your contracts, receipts, notes and voice memos. Ask by typing or talking, and every answer names the file it
 came from. Correct her once and she keeps the rule.
 
+## Why I built it
+
+I'm a student, and I wanted an AI secretary. What I didn't have was a budget for one. This is the era of expensive
+sandboxes, and a secretary who forgets everything when her sandbox closes isn't much use.
+
+So I gave mine her own computer instead: a Fly.io Sprite. It's stateful, so her rulebook, our chats and everything I've
+corrected stay on its disk. It sleeps when I don't need it and wakes up remembering all of it. And because Fly.io holds my
+keys, I can let her use my real accounts without putting a single key on her computer.
+
+## What she does
+
 | You can | How |
 | --- | --- |
 | Add files | Press **Add files**, or drop them on the page. They go into your own Box folder. |
@@ -15,10 +26,9 @@ came from. Correct her once and she keeps the rule.
 | Manage chats | Reopen or delete any past chat from the side panel. |
 | See what's due | Dates to act on appear on the home screen. |
 
-## Why Fly.io
+## How Fly.io makes it work
 
-Karen needs a computer of her own that remembers things and can be trusted with your accounts. Two parts of Fly.io make
-that possible:
+Two parts of Fly.io make this possible:
 
 - **A [Sprite](https://sprites.dev) is her computer.** Her rulebook, past chats and every correction you approve are on
   its disk. It sleeps when nobody needs it and wakes with everything still there when you open the page.
