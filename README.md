@@ -38,6 +38,7 @@ Fly also guards the front door. The Sprite's address opens only for people in yo
 | **Pinecone** | Finds the right passage when her rules don't settle a question | Fly connector |
 | **Deepgram** | Turns your voice and your recordings into text | Fly connector |
 | **Your language model** | Any OpenAI-style provider that can call tools, with your own key | Fly connector |
+| **Discord** (optional) | Ask Karen from a private channel | Fly connector |
 | **ZeroClaw** | The agent that works through each question | Runs on the Sprite |
 
 ## How it fits together
@@ -316,11 +317,20 @@ evals/regression.json    every approved correction, re-tested before each new on
 data/                    SQLite database and earlier rulebooks
 ```
 
-## Telegram, Slack and other channels
+## Connections and Discord
 
-Not built yet. ZeroClaw supports Telegram, Slack, Discord, WhatsApp and others, so the agent side exists. The open question
-is the bot's key, which must stay off the Sprite like the rest. Fly has Slack and Discord connectors that can hold it.
-It had none for Telegram when this was written.
+Open **Connections** in Karen to see every account and whether it's connected. Each has a button that opens it in Fly,
+which is the only place a key is ever typed. Box, Pinecone and Deepgram are put to use as soon as Fly has them. The
+language model also needs its address and name in `karen.toml`.
+
+**Discord.** You can ask Karen from a Discord channel too. **Connections → Discord** walks you through it: connect your
+bot in Fly, paste the channel's link, then send the code Karen shows you. She answers only the person who sent it. Use a
+private channel, because everyone in it can read her answers.
+
+Karen looks for new messages only while the Sprite is awake. If she's quiet, open her page to wake her.
+
+**Slack and Telegram** aren't built. With its default permissions, Fly's Slack bot can read only public channels. Telegram
+puts the bot's key in the web address, where the Sprite could read it.
 
 ## Development
 

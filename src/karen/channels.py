@@ -139,5 +139,6 @@ async def listen() -> None:
         except Exception as e:
             log.warning("discord: %s", e)
             if settings().get("channel"):
-                save(error=str(e) if isinstance(e, connectors.ConnectorError) else "Discord could not be read. I'll keep trying.")
+                known = isinstance(e, connectors.ConnectorError)
+                save(error=str(e) if known else "Discord could not be read. I'll keep trying.")
             await asyncio.sleep(20)
