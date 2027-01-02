@@ -7,7 +7,8 @@ import httpx
 
 from . import config
 
-LABELS = {"box": "Box", "pinecone": "Pinecone", "deepgram": "Deepgram", "llm": "The language model"}
+LABELS = {"box": "Box", "pinecone": "Pinecone", "deepgram": "Deepgram", "llm": "The language model",
+          "discord": "Discord"}
 
 
 class ConnectorError(Exception):
@@ -34,8 +35,20 @@ async def close() -> None:
 def base(name: str) -> str:
     url = config.load()["connectors"][name]
     if not url:
-        raise ConnectorError(name, f"{LABELS[name]} is not connected yet. Add its connector URL to karen.toml.")
+        raise ConnectorError(name, f"{LABELS[name]} is not connected yet. Open Connections to add it.")
     return url
+
+
+async def gateway_list() -> dict:
+    """Every connection this Sprite may use, those closed to it, and what could be added, as Fly reports them."""
+    known = next((u for u in config.load()["connectors"].values() if "/v1/gateway/" in u), None)
+    root = known.split("/v1/gateway/")[0] if known else "http://sprite.internal"
+    try:
+        response = await client().get(f"{root}/v1/gateway/list", timeout=30)
+        response.raise_for_status()
+        return response.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise ConnectorError("fly", f"Fly's connector list could not be read ({type(e).__name__}).") from e
 
 
 async def request(name: str, method: str, path: str, *, ok=(200, 201, 202), retry: bool = True, **kw) -> httpx.Response:

@@ -10,6 +10,7 @@ def home(tmp_path, monkeypatch):
     for name, path in (("HOME", ""), ("DATA", "data"), ("RULEBOOK", "rulebook")):
         monkeypatch.setattr(config, name, tmp_path / path)
     monkeypatch.setattr(config, "EVALS", tmp_path / "evals" / "regression.json")
+    monkeypatch.setattr(config, "FOUND_FILE", tmp_path / "data" / "connections.json")
     monkeypatch.setattr(config, "ROUTES_FILE", tmp_path / "data" / "routes.json")
     rulebook.ensure(config.RULEBOOK)
     yield tmp_path
@@ -175,3 +176,12 @@ def test_deleting_a_chat_keeps_what_was_approved():
         main.forget("chat-busy")
     assert {r["id"] for r in db.rows("SELECT id FROM turns")} == {"t2", "t3"}
     assert {r["id"] for r in db.rows("SELECT id FROM proposals")} == {"kept", "other"}
+
+
+def test_discord_wording_keeps_sources_and_questions():
+    from karen import channels
+    turn = {"status": "done", "answer": "It depends.", "citations": [{"file": "Lease.pdf"}, {"file": "Lease.pdf"}],
+            "checkpoint": {"question": "Which lease?", "options": ["Car", "Studio"]}}
+    assert channels._wording(turn) == "It depends.\n\n**Which lease?**\n- Car\n- Studio\n\nFrom Lease.pdf"
+    assert channels.LINK.search("https://discord.com/channels/12/345").group(1) == "345"
+    assert not channels.LINK.search("https://example.com/12/345")

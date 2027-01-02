@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, config, connectors, db, improve, jobs, rulebook, security, sync, tools
+from . import agent, channels, config, connectors, db, improve, jobs, rulebook, security, sync, tools
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -50,9 +50,10 @@ async def lifespan(_: FastAPI):
     rulebook.ensure()
     db.mark_interrupted()
     shutil.rmtree(config.DATA / "runs", ignore_errors=True)
-    timer = asyncio.create_task(keep_time())
+    timers = [asyncio.create_task(keep_time()), asyncio.create_task(channels.listen())]
     yield
-    timer.cancel()
+    for timer in timers:
+        timer.cancel()
     await jobs.stop()
     await connectors.close()
     db.close()
@@ -267,6 +268,30 @@ async def page(path: str):
     if path not in allowed:
         raise HTTPException(404, "Not found")
     return {"path": path, "text": (config.RULEBOOK / path).read_text()}
+
+
+@app.get("/api/connections")
+async def connections():
+    return await channels.status()
+
+
+class Channel(BaseModel):
+    link: str = Field(max_length=300)
+
+
+@app.post("/api/connections/discord")
+async def discord_choose(body: Channel):
+    try:
+        await channels.choose(body.link)
+    except channels.BadLink as e:
+        raise HTTPException(400, str(e)) from e
+    return await channels.status()
+
+
+@app.delete("/api/connections/discord")
+async def discord_stop():
+    channels.stop()
+    return await channels.status()
 
 
 @app.get("/api/security")

@@ -11,9 +11,10 @@ RULEBOOK = HOME / "rulebook"
 EVALS = HOME / "evals" / "regression.json"
 SEED = Path(__file__).resolve().parents[2] / "seed"
 ROUTES_FILE = DATA / "routes.json"  # written by preflight
+FOUND_FILE = DATA / "connections.json"  # addresses Karen found by asking Fly, used where karen.toml has none
 PORT = int(os.environ.get("PORT", "8080"))
 
-CONNECTORS = ("box", "pinecone", "deepgram", "llm")
+CONNECTORS = ("box", "pinecone", "deepgram", "llm", "discord")
 
 DEFAULTS = {
     "connectors": {name: "" for name in CONNECTORS},
@@ -50,6 +51,9 @@ def load() -> dict:
             if unknown:
                 raise ConfigError(f"karen.toml: unknown setting {', '.join(sorted(unknown))} in [{section}]")
             cfg[section].update(values)
+    if FOUND_FILE.exists():
+        for name, url in json.loads(FOUND_FILE.read_text()).items():
+            cfg["connectors"][name] = cfg["connectors"].get(name) or url
     for name, url in cfg["connectors"].items():
         if not url:
             continue

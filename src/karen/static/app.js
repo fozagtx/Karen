@@ -126,7 +126,7 @@ function microphone(button, label, onText, onError) {
   button.addEventListener("click", async () => {
     if (recorder) return recorder.stop();
     onError("");
-    if (!state?.connectors.deepgram) return onError("Voice needs the Deepgram connector. Add its URL to karen.toml.");
+    if (!state?.connectors.deepgram) return onError("Voice needs the Deepgram connector. Open Connections to add it.");
     if (!navigator.mediaDevices || !window.MediaRecorder) return onError("This browser can't record sound. You can type instead.");
     let stream;
     try {
@@ -426,7 +426,8 @@ function welcome() {
   if (!state) return box;
   const known = state.pages.filter((p) => p.path.startsWith("positions/"));
   if (missing().length) {
-    box.append(title("Almost ready"), lead(`I still need to be connected to ${missing().join(" and ")}. Add the connector addresses to karen.toml on your Sprite, then reload this page.`));
+    box.append(title("Almost ready"), lead(`I still need to be connected to ${missing().join(" and ")}.`),
+      h("button", { class: "primary mt-7", type: "button", onclick: openConnections }, "Open connections"));
   } else if (!known.length) {
     box.append(title("Hand me your files"),
       lead("Add contracts, receipts, notes or voice memos. I'll keep them in your Box folder, write down the rules and dates that matter, and answer from them."),
@@ -662,6 +663,116 @@ function diffTable(file) {
         : [cell("left", r.left, r.kind === "change"), cell("right", r.right, r.kind === "change")]))));
 }
 
+// --- Connections --------------------------------------------------------------------------------
+
+const SERVICES = [["box", "Box", "Your files and backups"], ["llm", "AI model", "Writes the answers"], ["pinecone", "Pinecone", "Searches inside your files"],
+  ["deepgram", "Deepgram", "Turns your voice into text"]];
+const linkTo = (href, text, kind = "secondary py-2 text-sm") => h("a", { class: `${kind} shrink-0`, href, target: "_blank", rel: "noopener" }, text);
+
+async function openConnections() {
+  const body = h("div", {}, h("p", { class: "waiting text-muted" }, "Asking Fly what's connected"));
+  sheet("Connections", h("p", { class: "mb-5 text-muted text-pretty" }, "You connect each account in Fly, which keeps the key. I only get to use it."), body);
+  const load = async () => {
+    try {
+      const c = await api("/api/connections");
+      refresh().catch(() => {});
+      body.replaceChildren(
+        h("ul", { class: "divide-y divide-line rounded-xl border border-line" }, SERVICES.map(([key, name, job]) => serviceRow(name, key === "llm" && c.model ? `${job} (${c.model})` : job, c.services[key])),
+          discordRow(c)),
+        h("div", { class: "mt-4 flex flex-wrap items-center gap-3" }, h("button", { class: "quiet -ml-2.5", type: "button", onclick: load }, "Check again"),
+          !c.model && h("p", { class: "text-sm text-warn" }, "No AI model is chosen yet. Set its address and name in karen.toml.")));
+    } catch (error) {
+      body.replaceChildren(h("p", { class: "text-bad" }, error.message), h("button", { class: "secondary mt-3", type: "button", onclick: load }, "Try again"));
+    }
+  };
+  await load();
+}
+
+function serviceRow(name, job, s) {
+  const on = s.fly === "connected";
+  const note = s.fly === "restricted" ? "Connected, but closed to this Sprite. Add its name under Name prefix in Fly."
+    : s.open ? "Open to all your Sprites. In Fly, limit it to this one with a Name prefix." : null;
+  return h("li", { class: "flex items-center justify-between gap-4 px-4 py-3" },
+    h("div", { class: "min-w-0" }, h("p", { class: "flex flex-wrap items-center gap-2 font-medium" }, name, on && h("span", { class: "text-sm font-medium text-moss" }, "Connected")),
+      h("p", { class: "text-sm text-muted" }, job), note && h("p", { class: "mt-1 text-sm text-warn" }, note)),
+    s.url && linkTo(s.url, on || s.fly === "restricted" ? "Manage" : "Connect"));
+}
+
+function discordRow(c) {
+  const d = c.discord;
+  return h("li", { class: "flex items-center justify-between gap-4 px-4 py-3" },
+    h("div", { class: "min-w-0" }, h("p", { class: "flex flex-wrap items-center gap-2 font-medium" }, "Discord", d.person && h("span", { class: "text-sm font-medium text-moss" }, "Connected")),
+      h("p", { class: "text-sm text-muted" }, d.person ? `Ask me in #${d.channel}` : "Ask me from a Discord channel"), d.error && h("p", { class: "mt-1 text-sm text-warn" }, d.error)),
+    h("button", { class: "secondary shrink-0 py-2 text-sm", type: "button", onclick: openDiscord }, d.person ? "Manage" : "Connect"));
+}
+
+async function openDiscord() {
+  const body = h("div", {}, h("p", { class: "waiting text-muted" }, "Asking Fly what's connected"));
+  sheet("Discord", body, h("button", { class: "quiet mt-6 -ml-2.5", type: "button", onclick: openConnections }, "Back to connections"));
+  const open = () => body.isConnected && $("sheet").open;
+  const fail = (error) => body.replaceChildren(h("p", { class: "text-bad" }, error.message), h("button", { class: "secondary mt-3", type: "button", onclick: load }, "Try again"));
+  const ask = async () => { const c = await api("/api/connections"); return { ...c.services.discord, ...c.discord }; };
+  const draw = (c) => body.replaceChildren(...discordSteps(c, load, fail));
+  const load = async () => {
+    try {
+      let c = await ask();
+      draw(c);
+      while (c.code && open()) { // waiting for the code to arrive in Discord
+        await sleep(3000);
+        const next = await ask();
+        if (open() && (next.code !== c.code || next.error !== c.error)) draw(next);
+        c = next;
+      }
+    } catch (error) { if (open()) fail(error); }
+  };
+  await load();
+}
+
+function discordSteps(c, load, fail) {
+  const out = (href, text) => h("a", { class: "font-medium text-moss underline underline-offset-4", href, target: "_blank", rel: "noopener" }, text);
+  const change = (method, json) => async (e) => {
+    e.target.disabled = true;
+    try { await api("/api/connections/discord", { method, json }); await load(); } catch (error) { fail(error); }
+  };
+  const warn = c.error && h("p", { class: "mb-4 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn" }, c.error);
+  const off = h("button", { class: "secondary mt-5", type: "button", onclick: change("DELETE") }, "Disconnect this channel");
+  if (c.fly === "unavailable") return [h("p", {}, "Fly doesn't offer a Discord connector for this Sprite.")];
+  if (c.fly !== "connected") {
+    return [h("h3", { class: "mb-3 font-semibold" }, "Step 1 of 3: connect your bot"),
+      c.fly === "restricted" ? h("p", {}, "Your Discord connector doesn't allow this Sprite yet. Open it in Fly and add this Sprite's name under Name prefix.")
+        : h("ol", { class: "list-decimal space-y-2 pl-5" },
+          h("li", {}, "In the ", out("https://discord.com/developers/applications", "Discord Developer Portal"), ", create an application, then open Bot."),
+          h("li", {}, "Turn on Message Content Intent and save. Press Reset Token and copy the token."),
+          h("li", {}, "Under OAuth2, make an invite link with the bot scope and these permissions: View Channels, Send Messages, Read Message History. Open it to add the bot to your server."),
+          h("li", {}, "Paste the token into Fly, never here. Give the connector this Sprite's name as its Name prefix.")),
+      h("div", { class: "mt-5 flex flex-wrap items-center gap-2" }, c.url && h("a", { class: "primary", href: c.url, target: "_blank", rel: "noopener" }, "Open Fly"),
+        h("button", { class: "secondary", type: "button", onclick: load }, "I've done that"))];
+  }
+  if (!c.channel) {
+    const field = h("input", { class: "field", id: "discord-link", type: "url", inputmode: "url", autocomplete: "off", placeholder: "https://discord.com/channels/…" });
+    const problem = h("p", { class: "mt-2 hidden text-sm text-bad", role: "alert" });
+    const go = h("button", { class: "primary mt-4", type: "submit" }, "Use this channel");
+    return [h("h3", { class: "mb-3 font-semibold" }, "Step 2 of 3: choose a channel"),
+      h("p", { class: "mb-4 text-pretty" }, "Use a private channel that only you and the bot can see. Everyone in the channel can read my answers."),
+      h("form", { onsubmit: async (e) => {
+        e.preventDefault();
+        go.disabled = true;
+        problem.classList.add("hidden");
+        try { await api("/api/connections/discord", { method: "POST", json: { link: field.value.trim() } }); await load(); }
+        catch (error) { go.disabled = false; problem.textContent = error.message; problem.classList.remove("hidden"); }
+      } }, h("label", { class: "mb-2 block font-medium", for: "discord-link" }, "Channel link"), field,
+      h("p", { class: "mt-2 text-sm text-muted" }, "In Discord, press and hold the channel (or right-click it) and choose Copy Link."), problem, go)];
+  }
+  if (!c.person) {
+    return [warn, h("h3", { class: "mb-3 font-semibold" }, "Step 3 of 3: show me it's you"),
+      h("p", {}, `Send this code in #${c.channel}. I'll answer only the person who sends it.`),
+      h("p", { class: "mt-4 w-fit rounded-xl bg-moss-soft px-5 py-3 font-mono text-2xl font-semibold tracking-wider select-all" }, c.code),
+      h("p", { class: "waiting mt-4 text-sm text-muted" }, "Waiting for your message"), off].filter(Boolean);
+  }
+  return [warn, h("p", { class: "badge good" }, "Connected"),
+    h("p", { class: "mt-4" }, `Ask me in #${c.channel}. I answer only ${c.person}, and only while my Sprite is awake. If I'm quiet there, open this page to wake me.`), off].filter(Boolean);
+}
+
 // --- Security -----------------------------------------------------------------------------------
 
 async function openSecurity() {
@@ -716,6 +827,7 @@ $("question").addEventListener("keydown", (e) => {
 $("open-side").addEventListener("click", () => side(true));
 $("shade").addEventListener("click", () => side(false));
 $("open-security").addEventListener("click", openSecurity);
+$("open-connections").addEventListener("click", openConnections);
 $("sheet-close").addEventListener("click", () => $("sheet").close());
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") side(false); });
